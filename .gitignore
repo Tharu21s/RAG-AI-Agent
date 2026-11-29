@@ -1,0 +1,45 @@
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Testing and coverage caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# ChromaDB Local Persistent Vector Database
+backend/data/
+data/
+chroma/
+*.sqlite3
+
+# Runtime logs and system generated artifacts
+*.log
+.system_generated/
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Personal documents and uploaded files
+*.pdf
+*.docx
+
+# Frontend dependencies and build output
+node_modules/
+dist/
+build/

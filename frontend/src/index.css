@@ -1,0 +1,218 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+
+  /* Strict Design System Color Tokens */
+  --bg-primary: #08090C;
+  --bg-secondary: #0D1015;
+  --bg-sidebar: #0A0C10;
+  --bg-elevated: #11151C;
+  --bg-surface: #151A22;
+  --bg-hover: #1A202A;
+
+  --text-primary: #F1F3F7;
+  --text-secondary: #A0A8B7;
+  --text-muted: #687386;
+
+  --accent-primary: #7C8CFF;
+  --accent-secondary: #35C9E8;
+  --accent-success: #29C995;
+  --accent-warning: #E9B65C;
+  --accent-error: #F07178;
+
+  --border-default: rgba(255, 255, 255, 0.075);
+  --border-subtle: rgba(255, 255, 255, 0.045);
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", "Geist", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Fine technical dot-grid pattern with radial fade mask */
+.bg-grid-technical {
+  background-size: 24px 24px;
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.065) 1px, transparent 1px);
+}
+
+.bg-grid-dense {
+  background-size: 16px 16px;
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+}
+
+/* Custom border classes matching design tokens */
+.border-token {
+  border-color: var(--border-default);
+}
+
+.border-subtle-token {
+  border-color: var(--border-subtle);
+}
+
+/* Surface backgrounds */
+.bg-app-primary {
+  background-color: var(--bg-primary);
+}
+
+.bg-app-secondary {
+  background-color: var(--bg-secondary);
+}
+
+.bg-app-sidebar {
+  background-color: var(--bg-sidebar);
+}
+
+.bg-app-elevated {
+  background-color: var(--bg-elevated);
+}
+
+.bg-app-surface {
+  background-color: var(--bg-surface);
+}
+
+.bg-app-hover {
+  background-color: var(--bg-hover);
+}
+
+/* Controlled Micro-Shadows and Inset Bevels */
+.shadow-subtle {
+  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.45), 0 4px 16px -2px rgba(0, 0, 0, 0.35);
+}
+
+.shadow-elevated {
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.45), 0 12px 28px -4px rgba(0, 0, 0, 0.6), inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+}
+
+.shadow-glow-accent {
+  box-shadow: 0 0 16px -2px rgba(124, 140, 255, 0.25);
+}
+
+/* Custom sleek scrollbar */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* Markdown prose styling */
+.prose-ai {
+  font-size: 0.9375rem;
+  line-height: 1.68;
+  color: #E2E8F0;
+}
+
+.prose-ai p {
+  margin-top: 0.625rem;
+  margin-bottom: 0.625rem;
+}
+
+.prose-ai p:first-child {
+  margin-top: 0;
+}
+
+.prose-ai p:last-child {
+  margin-bottom: 0;
+}
+
+.prose-ai ul, .prose-ai ol {
+  margin-top: 0.625rem;
+  margin-bottom: 0.625rem;
+  padding-left: 1.35rem;
+}
+
+.prose-ai li {
+  margin-top: 0.3rem;
+  margin-bottom: 0.3rem;
+}
+
+.prose-ai strong {
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+.prose-ai code {
+  font-family: ui-monospace, "Geist Mono", "IBM Plex Mono", Menlo, Consolas, monospace;
+  font-size: 0.8125rem;
+  background-color: rgba(255, 255, 255, 0.06);
+  padding: 0.15rem 0.35rem;
+  border-radius: 0.25rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #A5B4FC;
+}
+
+.prose-ai pre {
+  margin-top: 0.85rem;
+  margin-bottom: 0.85rem;
+  background-color: #0A0C10;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0.5rem;
+  padding: 0.85rem 1.1rem;
+  overflow-x: auto;
+}
+
+.prose-ai pre code {
+  background-color: transparent;
+  padding: 0;
+  border: none;
+  font-size: 0.8125rem;
+  color: #E2E8F0;
+}
+
+.prose-ai h1, .prose-ai h2, .prose-ai h3, .prose-ai h4 {
+  color: #FFFFFF;
+  font-weight: 600;
+  margin-top: 1.1rem;
+  margin-bottom: 0.5rem;
+}
+
+.prose-ai h1 { font-size: 1.25rem; }
+.prose-ai h2 { font-size: 1.125rem; }
+.prose-ai h3 { font-size: 1rem; }
+
+.prose-ai table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 0.85rem;
+  margin-bottom: 0.85rem;
+  font-size: 0.85rem;
+}
+
+.prose-ai th, .prose-ai td {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: left;
+}
+
+.prose-ai th {
+  background-color: rgba(255, 255, 255, 0.04);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+/* Reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

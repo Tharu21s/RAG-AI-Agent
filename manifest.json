@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Reasoning AI Agent",
+  "description": "A Reasoning AI Agent inside a Chrome Extension",
+  "version": "1.0",
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "permissions": ["storage"],
+  "host_permissions": [
+    "http://127.0.0.1:8000/*",
+    "http://localhost:8000/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  }
+}
