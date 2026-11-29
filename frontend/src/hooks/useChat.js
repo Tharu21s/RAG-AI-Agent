@@ -44,7 +44,6 @@ export function useChat() {
     const current = conversations.find((c) => c.id === activeConversationId);
     if (current) {
       setMessages(current.messages || []);
-      // If there are assistant messages, select the last one for the details panel
       const lastAssistant = [...(current.messages || [])].reverse().find((m) => m.role === 'assistant');
       if (lastAssistant) {
         setSelectedDetails(lastAssistant);
@@ -87,13 +86,14 @@ export function useChat() {
 
   // Send a message through the reasoning agent pipeline
   const sendMessage = useCallback(
-    async (queryText) => {
+    async (queryText, targetConvId = undefined) => {
       const clean = (queryText || '').trim();
-      if (!clean || loading) return;
+      if (!clean || loading) return null;
 
       setError(null);
       setLoading(true);
 
+      const convIdToUse = targetConvId !== undefined ? targetConvId : activeConversationId;
       const userMsgId = `usr_${Date.now()}`;
       const userMessage = {
         id: userMsgId,
@@ -108,7 +108,7 @@ export function useChat() {
       try {
         const response = await runAgent({
           query: clean,
-          conversation_id: activeConversationId,
+          conversation_id: convIdToUse,
         });
 
         const newConvId = response.conversation_id;
@@ -127,7 +127,10 @@ export function useChat() {
           generation: response.generation,
         };
 
-        const updatedMessages = [...messages, userMessage, assistantMessage];
+        const existingConv = conversations.find((c) => c.id === newConvId);
+        const baseMessages = existingConv ? existingConv.messages || [] : (convIdToUse ? messages : []);
+        const updatedMessages = [...baseMessages, userMessage, assistantMessage];
+
         setMessages(updatedMessages);
         setSelectedDetails(assistantMessage);
         setActiveConversationId(newConvId);
@@ -157,21 +160,24 @@ export function useChat() {
           };
           return [newConv, ...prev];
         });
+
+        return newConvId;
       } catch (err) {
         console.error('Agent execution error:', err);
         setError(err.message || 'An error occurred during agent execution.');
-        // Remove optimistic user message on failure so state matches reality
         setMessages((prev) => prev.filter((m) => m.id !== userMsgId));
+        return null;
       } finally {
         setLoading(false);
       }
     },
-    [activeConversationId, loading, messages]
+    [activeConversationId, conversations, loading, messages]
   );
 
   return {
     conversations,
     activeConversationId,
+    setActiveConversationId,
     messages,
     loading,
     error,

@@ -1,16 +1,5 @@
 import React, { useState } from 'react';
-import {
-  X,
-  FileText,
-  Copy,
-  Check,
-  Layers,
-  Sparkles,
-  ExternalLink,
-  Hash,
-  Activity,
-} from 'lucide-react';
-import { formatScore, formatScorePercent } from '../utils/formatters';
+import { X, Copy, Check } from 'lucide-react';
 
 export function SourceInspectorModal({ source, isOpen, onClose }) {
   const [copied, setCopied] = useState(false);
@@ -23,103 +12,96 @@ export function SourceInspectorModal({ source, isOpen, onClose }) {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const scorePercent = formatScorePercent(source.normalized_score ?? source.score);
+  const score = typeof source.score === 'number' ? source.score.toFixed(4) : (source.score || '—');
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm select-none">
-      <div className="w-full max-w-lg bg-[#0E1118] border border-white/[0.1] rounded-2xl shadow-elevated overflow-hidden flex flex-col max-h-[85vh]">
-        {/* Modal Header */}
-        <div className="p-4 border-b border-white/[0.07] flex items-center justify-between bg-[#11151C]">
-          <div className="flex items-center space-x-2.5">
-            <div className="w-7 h-7 rounded-lg bg-[#7C8CFF]/10 border border-[#7C8CFF]/20 text-[#7C8CFF] flex items-center justify-center">
-              <FileText className="w-3.5 h-3.5" />
-            </div>
-            <div>
-              <h3 className="font-semibold text-xs text-white">Knowledge Source Citation</h3>
-              <p className="text-[10px] text-slate-400 font-mono">Grounded context chunk</p>
-            </div>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0E0E10]/60 select-none">
+      <div className="w-full max-w-xl bg-[#F7F4EE] border-2 border-[#0E0E10] shadow-2xl flex flex-col max-h-[85vh]">
+        {/* Header */}
+        <div className="p-5 border-b-2 border-[#0E0E10] flex items-center justify-between">
+          <div>
+            <h3 className="font-display font-bold text-xl text-[#0E0E10]">
+              Source excerpt
+            </h3>
+            <p className="font-sans text-sm text-[#6B675F] mt-0.5">
+              Grounded context chunk from local archive
+            </p>
           </div>
 
           <button
             onClick={onClose}
-            className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.06] transition cursor-pointer"
+            className="p-1.5 text-[#6B675F] hover:text-[#0E0E10] hover:bg-[#ECE8DF] transition cursor-pointer"
+            aria-label="Close modal"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Modal Body */}
-        <div className="p-5 overflow-y-auto space-y-4 text-xs">
-          {/* Metadata Grid */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className="p-3 rounded-xl bg-[#151A22] border border-white/[0.06]">
-              <span className="text-[10px] font-mono text-slate-500 uppercase block mb-1">
-                Document File
-              </span>
-              <span className="font-semibold text-white truncate block">
-                {source.filename || 'Direct Document Context'}
+        {/* Body */}
+        <div className="p-6 overflow-y-auto space-y-5 font-sans">
+          {/* Metadata */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-4 border-b border-[#0E0E10]/10">
+            <div>
+              <span className="text-xs text-[#6B675F] block mb-1">Document filename</span>
+              <span className="font-medium text-base text-[#0E0E10] block truncate">
+                {source.filename || 'Document'}
               </span>
             </div>
 
-            <div className="p-3 rounded-xl bg-[#151A22] border border-white/[0.06]">
-              <span className="text-[10px] font-mono text-slate-500 uppercase block mb-1">
-                Section Heading
-              </span>
-              <span className="font-semibold text-[#7C8CFF] font-mono truncate block">
-                {source.section || 'General Content'}
+            <div>
+              <span className="text-xs text-[#6B675F] block mb-1">Section</span>
+              <span className="font-medium text-base text-[#0E0E10] block truncate">
+                {source.section || 'General content'}
               </span>
             </div>
           </div>
 
-          {/* Score & Retrieval Method */}
-          <div className="p-3.5 rounded-xl bg-[#151A22] border border-white/[0.06] space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-slate-300 font-medium">Relevance Scoring</span>
-              <span className="font-mono text-xs text-[#7C8CFF] font-bold">
-                {formatScore(source.score)}
-              </span>
+          {/* Scoring Info */}
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-[#6B675F] pb-4 border-b border-[#0E0E10]/10">
+            <div>
+              <span>Relevance score: </span>
+              <strong className="font-mono text-[#0E0E10] text-base">{score}</strong>
             </div>
 
-            <div className="w-full bg-white/[0.06] h-1.5 rounded-full overflow-hidden">
-              <div
-                className="bg-gradient-to-r from-[#7C8CFF] to-[#35C9E8] h-full rounded-full transition-all duration-300"
-                style={{ width: `${Math.min(100, Math.max(10, scorePercent))}%` }}
-              />
-            </div>
+            {source.page_number && (
+              <div>
+                <span>Page: </span>
+                <strong className="font-mono text-[#0E0E10]">{source.page_number}</strong>
+              </div>
+            )}
 
-            <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 pt-1">
-              <span>Scoring Method: {source.score_type || 'Consensus RRF'}</span>
-              {source.page_number && <span>Page: {source.page_number}</span>}
-              {source.chunk_index !== undefined && <span>Chunk Index: #{source.chunk_index}</span>}
-            </div>
+            {source.chunk_index !== undefined && (
+              <div>
+                <span>Chunk: </span>
+                <strong className="font-mono text-[#0E0E10]">#{source.chunk_index}</strong>
+              </div>
+            )}
           </div>
 
-          {/* Full Chunk Text Snippet */}
+          {/* Full Excerpt Text */}
           <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] font-mono font-medium text-slate-400 uppercase">
-                Attributed Chunk Text
-              </span>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs text-[#6B675F]">Chunk text</span>
               <button
                 onClick={handleCopyText}
-                className="flex items-center space-x-1 text-[10px] font-mono text-slate-400 hover:text-white transition cursor-pointer"
+                className="inline-flex items-center space-x-1 text-xs text-[#6B675F] hover:text-[#0E0E10] underline underline-offset-4 cursor-pointer"
               >
-                {copied ? <Check className="w-3 h-3 text-[#29C995]" /> : <Copy className="w-3 h-3" />}
-                <span>{copied ? 'Copied' : 'Copy Text'}</span>
+                {copied ? <Check className="w-3.5 h-3.5 text-[#2A3BFF]" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copied ? 'Copied' : 'Copy chunk'}</span>
               </button>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-[#08090C] border border-white/[0.07] text-[11px] font-mono text-slate-300 leading-relaxed whitespace-pre-wrap max-h-64 overflow-y-auto">
-              {source.text}
+            <div className="p-4 bg-[#ECE8DF] border border-[#0E0E10]/15 text-sm text-[#0E0E10] leading-relaxed max-h-60 overflow-y-auto whitespace-pre-wrap select-text">
+              {source.text || 'No text content available.'}
             </div>
           </div>
         </div>
 
-        {/* Modal Footer */}
-        <div className="p-3 border-t border-white/[0.06] bg-[#11151C] flex justify-end">
+        {/* Footer */}
+        <div className="p-4 border-t-2 border-[#0E0E10] flex justify-end bg-[#ECE8DF]">
           <button
             onClick={onClose}
-            className="px-4 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-slate-200 text-xs font-medium border border-white/[0.08] transition cursor-pointer"
+            className="px-5 py-2 bg-[#0E0E10] text-[#ECE8DF] hover:bg-[#FF4A1C] hover:text-[#0E0E10] font-sans text-sm font-medium transition-colors cursor-pointer"
           >
             Close
           </button>
