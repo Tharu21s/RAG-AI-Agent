@@ -62,8 +62,9 @@ export function SignalAnswerView({
     setFollowUp('');
   };
 
-  const getRouterDecisionText = (decision, isConversational) => {
+  const getRouterDecisionText = (decision, isConversational, usedFallback) => {
     if (isConversational) return 'No search needed';
+    if (usedFallback) return 'Nothing in your documents matched well enough';
     const d = (decision || '').toLowerCase();
     if (d.includes('hybrid')) return 'Answered by hybrid search';
     if (d.includes('keyword')) return 'Answered by keyword search';
@@ -82,13 +83,13 @@ export function SignalAnswerView({
           const sources = answer?.sources || [];
           const trace = answer?.trace || {};
           const latency = trace.latency_ms ?? answer?.generation?.latency_ms;
-          const plannerDecision = answer?.planner_decision || '';
+          const plannerDecision = (answer?.planner_decision || '').toLowerCase();
+          const usedFallback = Boolean(answer?.used_fallback_tool);
           const isConversational =
-            plannerDecision.toLowerCase().includes('greeting') ||
-            plannerDecision.toLowerCase().includes('conversational') ||
-            sources.length === 0;
+            plannerDecision.includes('greeting') ||
+            plannerDecision.includes('conversational');
 
-          const decisionSentence = getRouterDecisionText(plannerDecision, isConversational);
+          const decisionSentence = getRouterDecisionText(plannerDecision, isConversational, usedFallback);
 
           return (
             <div
@@ -129,8 +130,8 @@ export function SignalAnswerView({
                       <div className="flex items-center space-x-4">
                         <span>{decisionSentence}</span>
 
-                        {/* For conversational replies, show NO latency, top score, or exhibits */}
-                        {!isConversational && (
+                        {/* For conversational replies and fallbacks, show NO latency, top score, or exhibits */}
+                        {!isConversational && !usedFallback && (
                           <>
                             {latency !== undefined && latency !== null && (
                               <span>

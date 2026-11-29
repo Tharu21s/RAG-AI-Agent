@@ -231,6 +231,7 @@ def build_chat_payload(
         "options": {
             "temperature": settings.OLLAMA_TEMPERATURE,
             "num_predict": settings.OLLAMA_NUM_PREDICT,
+            "num_ctx": settings.OLLAMA_NUM_CTX,
         },
     }
 

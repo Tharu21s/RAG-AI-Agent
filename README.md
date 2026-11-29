@@ -31,7 +31,7 @@ The **Reasoning AI Agent** is a Chrome Extension Manifest V3 application paired 
 > - **Dynamic BM25 Indexing**: Newly ingested document chunks are immediately added to the active BM25 index and participate in lexical, semantic, and hybrid retrieval. Automatically syncs with persistent ChromaDB store.
 > - **Persistence Across Restarts**: The BM25 index is automatically reloaded from persistent ChromaDB documents on application startup.
 > - **RRF Fusion Filtering**: Documents with non-positive BM25 scores (`score <= 0.0`) are excluded from RRF fusion ranking to prevent artificial rank inflation of irrelevant documents.
-> - **Pinecone Fallback & Score Threshold**: Score threshold is configurable via `SCORE_THRESHOLD` (default `0.40`). When fallback triggers, `trace.closest_local_match` preserves the highest-ranked local candidate with its text, score, source, and chunk metadata.
+> - **No-Match Fallback & Score Threshold**: Score threshold is configurable via `SCORE_THRESHOLD` (default `0.40`). When local retrieval confidence falls below 0.40 or no matching documents exist, a no-match response is triggered (`used_fallback_tool = true`, score `0.0`), skipping LLM generation and returning an honest no-match notification. External Pinecone vector search is not implemented (mocked fallback stub). `trace.closest_local_match` truthfully preserves the closest local candidate with its text, actual score (< 0.40), source, and chunk metadata.
 
 
 ---
@@ -63,8 +63,9 @@ The **Reasoning AI Agent** is a Chrome Extension Manifest V3 application paired 
 |        RRF_score(d) = sum(1 / (k + rank(d))), k = 60      |
 | 4. Candidate Ranking & Threshold Evaluation:              |
 |      - Local score >= 0.40: Top local candidates accepted |
-|      - Local score < 0.40:  Triggers Pinecone fallback    |
-|        (preserves closest_local_match in trace)           |
+|      - Local score < 0.40:  No-match fallback triggered   |
+|        (Pinecone not implemented; closest_local_match     |
+|        preserved with actual score in execution trace)    |
 | 5. Local LLM Answer Generation (Phase 3A: Qwen 3.5 4B):   |
 |      - If confidence >= 0.40:                             |
 |        Retrieved Chunks + System Prompt -> Ollama /api/chat|

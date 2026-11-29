@@ -100,11 +100,17 @@ export function ObservabilityView({
   const plannerDecision = (message.planner_decision || '').toLowerCase();
   const isConversational =
     plannerDecision.includes('greeting') ||
-    plannerDecision.includes('conversational') ||
-    (sources.length === 0 && !message.used_fallback_tool);
+    plannerDecision.includes('conversational');
   const isFallback = Boolean(message.used_fallback_tool);
   const latency = trace.latency_ms ?? message.generation?.latency_ms;
   const bestScore = message.best_match?.score;
+  const closestLocalMatch = trace.closest_local_match || message.closest_local_match;
+  const closestScore =
+    typeof closestLocalMatch === 'object' && closestLocalMatch !== null
+      ? closestLocalMatch.score
+      : typeof closestLocalMatch === 'number'
+      ? closestLocalMatch
+      : null;
 
   // Extract top-3 lane candidates
   const topBm25Chunks = useMemo(() => {
@@ -274,12 +280,21 @@ export function ObservabilityView({
               Latency: <strong className="font-mono text-[#0E0E10]">{latency}ms</strong>
             </span>
           )}
-          {bestScore !== undefined && bestScore !== null && (
+          {isFallback ? (
             <span>
-              Top score: <strong className="font-mono text-[#0E0E10]">
-                {typeof bestScore === 'number' ? bestScore.toFixed(4) : bestScore}
-              </strong>
+              {closestScore !== null && closestScore !== undefined ? (
+                <>Closest match: <strong className="font-mono text-[#0E0E10]">{typeof closestScore === 'number' ? closestScore.toFixed(2) : closestScore}</strong>, </>
+              ) : null}
+              Cutoff: <strong className="font-mono text-[#0E0E10]">0.40</strong>
             </span>
+          ) : (
+            !isConversational && bestScore !== undefined && bestScore !== null && (
+              <span>
+                Top score: <strong className="font-mono text-[#0E0E10]">
+                  {typeof bestScore === 'number' ? bestScore.toFixed(4) : bestScore}
+                </strong>
+              </span>
+            )
           )}
         </div>
       </div>
@@ -325,13 +340,15 @@ export function ObservabilityView({
               </h3>
             </div>
             <p className="font-sans text-base text-[#6B675F] max-w-2xl leading-relaxed">
-              Both retrieval lanes ended at the 0.40 consensus cutoff. Grounded inference was skipped to prevent hallucination.
+              Both retrieval lanes ended below the 0.40 consensus cutoff. Grounded inference was skipped to prevent hallucination.
             </p>
-            {message.closest_local_match && (
+            {closestLocalMatch && (
               <div className="pt-2">
-                <span className="text-xs text-[#6B675F] block mb-1">Closest local match</span>
+                <span className="text-xs text-[#6B675F] block mb-1">
+                  Closest match ({closestScore !== null && closestScore !== undefined ? `score ${(typeof closestScore === 'number' ? closestScore.toFixed(2) : closestScore)}, ` : ''}cutoff 0.40)
+                </span>
                 <p className="font-sans text-sm text-[#0E0E10] font-medium bg-[#ECE8DF] p-3 border border-[#0E0E10]/15 select-text">
-                  {message.closest_local_match}
+                  {typeof closestLocalMatch === 'object' ? closestLocalMatch.text : closestLocalMatch}
                 </p>
               </div>
             )}

@@ -45,17 +45,18 @@ from app.services.query_rewriter import (
 def pinecone_fallback(query: str) -> Dict[str, Any]:
     """Fallback handler when local search does not produce a confident match.
 
-    Currently a mocked fallback tool representing an external Pinecone vector search.
+    Currently a mocked fallback tool representing a no-match response.
+    Pinecone external vector search is not implemented.
 
     Args:
         query: User input query.
 
     Returns:
-        Fallback candidate dictionary.
+        Fallback candidate dictionary with score 0.0.
     """
     return {
         "text": "Pinecone fallback: no strong match found locally.",
-        "score": 0.50,
+        "score": 0.0,
         "source": "pinecone",
         "metadata": {},
     }
@@ -211,10 +212,12 @@ def _is_candidate_relevant(
                 return True
 
             # Single-retriever RRF hit:
-            # require raw score to meet threshold.
-            return bool(raw_scores) and max(
-                float(score_value) for score_value in raw_scores
-            ) >= threshold
+            # Require semantic score in [0.0, 1.0] to meet threshold.
+            # A single BM25 hit without semantic consensus does not meet threshold.
+            semantic_scores = [float(s) for s in raw_scores if 0.0 <= float(s) <= 1.0]
+            if semantic_scores:
+                return max(semantic_scores) >= threshold
+            return False
 
         norm_score = candidate.get("normalized_score")
 
@@ -459,6 +462,83 @@ def _detect_target_documents(
     return target_docs
 
 
+def _find_target_indexed_document(
+    query: str,
+    candidates: Sequence[Dict[str, Any]] | None = None,
+) -> Dict[str, Any] | None:
+    """Identifies an indexed document whose filename or tokens match query tokens.
+
+    Inspects both persistent ChromaDB document records and candidate metadata.
+    """
+    if not query:
+        return None
+
+    clean_query = query.lower()
+    query_toks = set(re.findall(r"\b\w+\b", clean_query))
+    stop_words = {
+        "my", "the", "a", "an", "this", "that", "in", "on", "at", "for", "of",
+        "with", "is", "are", "what", "how", "tell", "me", "about", "file",
+        "doc", "document", "pdf", "text", "has", "does", "do", "did", "and",
+        "or", "to", "from", "show", "give", "get", "find", "can", "you",
+    }
+    content_query_toks = query_toks - stop_words
+    if not content_query_toks:
+        return None
+
+    known_docs: List[Dict[str, Any]] = []
+    try:
+        from app.retrieval.vector_store import get_vector_store
+        store = get_vector_store()
+        known_docs = store.get_indexed_documents()
+    except Exception:
+        known_docs = []
+
+    if not known_docs and candidates:
+        for c in candidates:
+            meta = c.get("metadata") or {}
+            fn = meta.get("filename") or meta.get("source")
+            doc_id = meta.get("document_id")
+            if fn and fn not in ("local", "pinecone", "system_knowledge_base"):
+                known_docs.append({
+                    "filename": fn,
+                    "document_id": doc_id or f"doc_{fn}",
+                })
+
+    for doc in known_docs:
+        fn = doc.get("filename", "")
+        if not fn or fn in ("system_knowledge_base", "local", "pinecone"):
+            continue
+        clean_fn = fn.lower()
+        for ext in (".pdf", ".txt", ".docx", ".md"):
+            if clean_fn.endswith(ext):
+                clean_fn = clean_fn[:-len(ext)]
+        fn_toks = set(re.findall(r"\b\w+\b", clean_fn))
+        distinct_fn_toks = {
+            t for t in fn_toks
+            if len(t) >= 3 and t not in ("template", "test", "sample", "copy", "default")
+        }
+        if bool(distinct_fn_toks & content_query_toks):
+            return doc
+        for q_tok in content_query_toks:
+            if len(q_tok) >= 4 and any(q_tok in fn_tok for fn_tok in distinct_fn_toks):
+                return doc
+
+    return None
+
+
+def _is_summary_query(query: str, target_sections: Set[str]) -> bool:
+    """Determines whether a query requests a general summary or overview of a document."""
+    clean = query.lower()
+    summary_words = {
+        "summary", "summarize", "overview", "brief", "profile",
+        "background", "bio", "synopsis", "about", "describe",
+    }
+    tokens = set(re.findall(r"\b\w+\b", clean))
+    has_summary_intent = bool(tokens & summary_words) or "tell me about" in clean or "overview of" in clean
+    non_summary_sections = target_sections - {"SUMMARY"}
+    return has_summary_intent and not bool(non_summary_sections)
+
+
 def _execute_retrieval(
     query: str,
     dataset: Sequence[str] | None = None,
@@ -485,8 +565,13 @@ def _execute_retrieval(
     start_time = time.perf_counter()
 
     decision = decide_strategy(query)
+    target_doc = _find_target_indexed_document(query)
     target_sections = detect_target_sections(query)
     target_pages = detect_target_pages(query)
+    is_summary = _is_summary_query(query, target_sections) if target_doc else False
+
+    target_fn = target_doc.get("filename", "") if target_doc else ""
+    target_did = target_doc.get("document_id", "") if target_doc else ""
 
     semantic_results: List[Dict[str, Any]] = []
     keyword_results: List[Dict[str, Any]] = []
@@ -500,6 +585,8 @@ def _execute_retrieval(
     rrf_rankings: List[Dict[str, Any]] = []
 
     original_rrf_rank_map: Dict[str, int] = {}
+    is_summary_handled = False
+    context_chunks: List[Dict[str, Any]] = []
 
     pool_size = 10 if dataset is None else min(len(dataset), 10)
 
@@ -529,83 +616,173 @@ def _execute_retrieval(
                 dataset=dataset,
             )
 
-        # Avoid including zero-score BM25 documents in RRF fusion.
-        bm25_positive = [
-            result
-            for result in bm25_results
-            if float(result.get("score", 0.0)) > 0.0
-        ]
+        # Restrict retrieval candidates to target document if matched
+        if target_doc:
+            doc_bm25 = [
+                r for r in bm25_results
+                if (
+                    (r.get("metadata") or {}).get("filename") == target_fn
+                    or (r.get("metadata") or {}).get("document_id") == target_did
+                    or r.get("source") == target_fn
+                )
+            ]
+            doc_semantic = [
+                r for r in semantic_results
+                if (
+                    (r.get("metadata") or {}).get("filename") == target_fn
+                    or (r.get("metadata") or {}).get("document_id") == target_did
+                    or r.get("source") == target_fn
+                )
+            ]
+            if doc_bm25 or doc_semantic:
+                bm25_results = doc_bm25
+                semantic_results = doc_semantic
 
-        # Fuse rankings using Reciprocal Rank Fusion.
-        fused_candidates = reciprocal_rank_fusion(
-            ranked_lists=[
-                bm25_positive,
-                semantic_results,
-            ],
-            k=settings.RRF_K,
-            top_k=pool_size,
-        )
+        # For summary-type questions about a matched document, send all chunks in document order
+        summary_doc_chunks: List[Dict[str, Any]] = []
+        if target_doc and is_summary and target_did:
+            try:
+                from app.retrieval.vector_store import get_vector_store
+                store = get_vector_store()
+                summary_doc_chunks = store.get_document_chunks(target_did)
+            except Exception:
+                summary_doc_chunks = []
 
-        # Preserve mathematical RRF ranks before section-aware prioritization.
-        original_rrf_rank_map = {
-            result["text"]: index + 1
-            for index, result in enumerate(fused_candidates)
-        }
-
-        # Apply candidate prioritization (pages/slides, documents, sections).
-        target_documents = _detect_target_documents(query, bm25_results + semantic_results)
-        candidates = prioritize_candidates(
-            fused_candidates,
-            target_sections=target_sections,
-            target_pages=target_pages,
-            target_documents=target_documents,
-        )
-
-        bm25_rankings = [
-            {
-                "text": result["text"],
-                "rank": index + 1,
-                "score": round(float(result["score"]), 4),
-                **(
-                    {"metadata": result["metadata"]}
-                    if result.get("metadata")
-                    else {}
-                ),
+        if summary_doc_chunks:
+            summary_cap = max(settings.MAX_CONTEXT_CHUNKS, 10)
+            context_chunks = [
+                {
+                    "text": c["text"],
+                    "score": 1.0 if idx == 0 else round(max(0.5, 1.0 - (idx * 0.05)), 4),
+                    "source": target_fn,
+                    "metadata": c.get("metadata", {}),
+                }
+                for idx, c in enumerate(summary_doc_chunks[:summary_cap])
+            ]
+            candidates = list(context_chunks)
+            summary_best = next(
+                (c for c in context_chunks if (c.get("metadata") or {}).get("section") == "SUMMARY"),
+                context_chunks[0],
+            )
+            best_match = {
+                "text": summary_best["text"],
+                "score": 1.0,
+                "source": target_fn,
+                "metadata": summary_best.get("metadata", {}),
             }
-            for index, result in enumerate(bm25_results)
-        ]
+            used_fallback = False
+            closest_local_match = None
+            is_summary_handled = True
 
-        semantic_rankings = [
-            {
-                "text": result["text"],
-                "rank": index + 1,
-                "score": round(float(result["score"]), 4),
-                **(
-                    {"metadata": result["metadata"]}
-                    if result.get("metadata")
-                    else {}
-                ),
-            }
-            for index, result in enumerate(semantic_results)
-        ]
+            bm25_rankings = [
+                {
+                    "text": r["text"],
+                    "rank": idx + 1,
+                    "score": round(float(r.get("score", 1.0)), 4),
+                    **({"metadata": r["metadata"]} if r.get("metadata") else {}),
+                }
+                for idx, r in enumerate(bm25_results if bm25_results else candidates[:5])
+            ]
+            semantic_rankings = [
+                {
+                    "text": r["text"],
+                    "rank": idx + 1,
+                    "score": round(float(r.get("score", 1.0)), 4),
+                    **({"metadata": r["metadata"]} if r.get("metadata") else {}),
+                }
+                for idx, r in enumerate(semantic_results if semantic_results else candidates[:5])
+            ]
+            rrf_rankings = [
+                {
+                    "text": r["text"],
+                    "rank": idx + 1,
+                    "rrf_score": r.get("score", 1.0),
+                    **({"metadata": r["metadata"]} if r.get("metadata") else {}),
+                }
+                for idx, r in enumerate(candidates[:5])
+            ]
 
-        # Pure mathematical RRF rankings sorted by descending rrf_score.
-        rrf_rankings = [
-            {
-                "text": result["text"],
-                "rank": index + 1,
-                "rrf_score": result.get(
-                    "rrf_score",
-                    result.get("score", 0.0),
-                ),
-                **(
-                    {"metadata": result["metadata"]}
-                    if result.get("metadata")
-                    else {}
-                ),
+        else:
+            # Avoid including zero-score BM25 documents in RRF fusion.
+            bm25_positive = [
+                result
+                for result in bm25_results
+                if float(result.get("score", 0.0)) > 0.0
+            ]
+
+            # Fuse rankings using Reciprocal Rank Fusion.
+            fused_candidates = reciprocal_rank_fusion(
+                ranked_lists=[
+                    bm25_positive,
+                    semantic_results,
+                ],
+                k=settings.RRF_K,
+                top_k=pool_size,
+            )
+
+            # Preserve mathematical RRF ranks before section-aware prioritization.
+            original_rrf_rank_map = {
+                result["text"]: index + 1
+                for index, result in enumerate(fused_candidates)
             }
-            for index, result in enumerate(fused_candidates)
-        ]
+
+            # Apply candidate prioritization (pages/slides, documents, sections).
+            target_documents = _detect_target_documents(query, bm25_results + semantic_results)
+            if target_fn:
+                target_documents.add(target_fn)
+
+            candidates = prioritize_candidates(
+                fused_candidates,
+                target_sections=target_sections,
+                target_pages=target_pages,
+                target_documents=target_documents,
+            )
+
+            bm25_rankings = [
+                {
+                    "text": result["text"],
+                    "rank": index + 1,
+                    "score": round(float(result["score"]), 4),
+                    **(
+                        {"metadata": result["metadata"]}
+                        if result.get("metadata")
+                        else {}
+                    ),
+                }
+                for index, result in enumerate(bm25_results)
+            ]
+
+            semantic_rankings = [
+                {
+                    "text": result["text"],
+                    "rank": index + 1,
+                    "score": round(float(result["score"]), 4),
+                    **(
+                        {"metadata": result["metadata"]}
+                        if result.get("metadata")
+                        else {}
+                    ),
+                }
+                for index, result in enumerate(semantic_results)
+            ]
+
+            # Pure mathematical RRF rankings sorted by descending rrf_score.
+            rrf_rankings = [
+                {
+                    "text": result["text"],
+                    "rank": index + 1,
+                    "rrf_score": result.get(
+                        "rrf_score",
+                        result.get("score", 0.0),
+                    ),
+                    **(
+                        {"metadata": result["metadata"]}
+                        if result.get("metadata")
+                        else {}
+                    ),
+                }
+                for index, result in enumerate(fused_candidates)
+            ]
 
     elif decision == PlannerDecision.SEMANTIC_SEARCH.value:
 
@@ -728,75 +905,85 @@ def _execute_retrieval(
 
     closest_local_match: Dict[str, Any] | None = None
 
-    # Evaluate fallback condition against SCORE_THRESHOLD.
-    used_fallback = False
+    # Evaluate fallback condition against SCORE_THRESHOLD if not already handled.
+    if not is_summary_handled:
+        used_fallback = False
 
-    if not top_candidate:
+        if not top_candidate:
 
-        if decision == PlannerDecision.GREETING.value:
-            best_match = {
-                "text": "Conversational greeting.",
-                "score": 1.0,
-                "source": "greeting",
-                "metadata": {},
-            }
-            used_fallback = False
-            closest_local_match = None
-        else:
-            best_match = pinecone_fallback(query)
-            used_fallback = True
-            closest_local_match = None
+            if decision == PlannerDecision.GREETING.value:
+                best_match = {
+                    "text": "Conversational greeting.",
+                    "score": 1.0,
+                    "source": "greeting",
+                    "metadata": {},
+                }
+                used_fallback = False
+                closest_local_match = None
+            else:
+                best_match = pinecone_fallback(query)
+                used_fallback = True
+                closest_local_match = None
 
-    elif decision == PlannerDecision.HYBRID.value:
+        elif decision == PlannerDecision.HYBRID.value:
 
-        # For hybrid RRF, evaluate normalized consensus score AND raw relevance
-        # (prevents single-list low-similarity semantic noise from inflating normalized_score to 1.0).
-        norm_score = top_candidate.get(
-            "normalized_score",
-            top_candidate["score"],
-        )
+            # For hybrid RRF, evaluate normalized consensus score AND raw relevance
+            # (prevents single-list low-similarity semantic noise from inflating normalized_score to 1.0).
+            norm_score = top_candidate.get(
+                "normalized_score",
+                top_candidate["score"],
+            )
 
-        if norm_score < threshold or not _is_candidate_relevant(
-            top_candidate,
-            threshold,
-        ):
+            if norm_score < threshold or not _is_candidate_relevant(
+                top_candidate,
+                threshold,
+            ):
 
-            best_match = pinecone_fallback(query)
-            used_fallback = True
+                best_match = pinecone_fallback(query)
+                used_fallback = True
 
-            closest_local_match = {
-                "text": top_candidate["text"],
-                "score": round(
-                    float(top_candidate["score"]),
-                    4,
-                ),
-                "source": top_candidate.get("source", "local"),
-                "metadata": top_candidate.get("metadata", {}),
-            }
+                closest_score = float(top_candidate.get("score", 0.0))
+                raw_scores = top_candidate.get("raw_scores")
+                if raw_scores:
+                    bounded = [float(s) for s in raw_scores if 0.0 <= float(s) <= 1.0]
+                    if bounded:
+                        closest_score = max(bounded)
+                elif top_candidate.get("normalized_score") is not None:
+                    closest_score = float(top_candidate["normalized_score"])
 
-        else:
-            best_match = top_candidate
+                closest_local_match = {
+                    "text": top_candidate["text"],
+                    "score": round(
+                        closest_score,
+                        4,
+                    ),
+                    "source": top_candidate.get("source", "local"),
+                    "metadata": top_candidate.get("metadata", {}),
+                }
 
-    else:
-
-        # For single retrieval strategy, evaluate score against threshold.
-        if top_candidate["score"] < threshold:
-
-            best_match = pinecone_fallback(query)
-            used_fallback = True
-
-            closest_local_match = {
-                "text": top_candidate["text"],
-                "score": round(
-                    float(top_candidate["score"]),
-                    4,
-                ),
-                "source": top_candidate.get("source", "local"),
-                "metadata": top_candidate.get("metadata", {}),
-            }
+            else:
+                best_match = top_candidate
 
         else:
-            best_match = top_candidate
+
+            # For single retrieval strategy, evaluate score against threshold.
+            if top_candidate["score"] < threshold:
+
+                best_match = pinecone_fallback(query)
+                used_fallback = True
+
+                closest_local_match = {
+                    "text": top_candidate["text"],
+                    "score": round(
+                        float(top_candidate["score"]),
+                        4,
+                    ),
+                    "source": top_candidate.get("source", "local"),
+                    "metadata": top_candidate.get("metadata", {}),
+                }
+
+            else:
+                best_match = top_candidate
 
     end_time = time.perf_counter()
 
@@ -846,16 +1033,19 @@ def _execute_retrieval(
         "latency_ms": latency_ms,
     }
 
-    # Select clean context chunks for LLM answer generation.
-    final_target_documents = _detect_target_documents(query, candidates)
-    context_chunks = select_context_chunks(
-        candidates,
-        target_sections=target_sections,
-        target_pages=target_pages,
-        target_documents=final_target_documents,
-        max_chunks=settings.MAX_CONTEXT_CHUNKS,
-        threshold=threshold,
-    )
+    # Select clean context chunks for LLM answer generation if not already handled for summary.
+    if not is_summary_handled:
+        final_target_documents = _detect_target_documents(query, candidates)
+        if target_fn:
+            final_target_documents.add(target_fn)
+        context_chunks = select_context_chunks(
+            candidates,
+            target_sections=target_sections,
+            target_pages=target_pages,
+            target_documents=final_target_documents,
+            max_chunks=settings.MAX_CONTEXT_CHUNKS,
+            threshold=threshold,
+        )
 
     return (
         decision,
@@ -1020,7 +1210,7 @@ def run_agent(
         "best_match": {
             "text": best_match["text"],
             "score": round(
-                float(best_match["score"]),
+                float(best_match.get("normalized_score", best_match["score"])),
                 4,
             ),
             "source": best_match.get("source", "local"),
@@ -1176,7 +1366,7 @@ async def run_agent_async(
         "best_match": {
             "text": best_match["text"],
             "score": round(
-                float(best_match["score"]),
+                float(best_match.get("normalized_score", best_match["score"])),
                 4,
             ),
             "source": best_match.get("source", "local"),

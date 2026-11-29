@@ -293,28 +293,28 @@ def test_chroma_persistence_across_reopen(tmp_path: Path) -> None:
 # ============================================================================
 
 def test_planner_short_query() -> None:
-    """Queries with <= 3 words should select 'keyword_search'."""
-    assert decide_strategy("AI") == PlannerDecision.KEYWORD_SEARCH.value
-    assert decide_strategy("AI agents") == PlannerDecision.KEYWORD_SEARCH.value
-    assert decide_strategy("Chrome Manifest V3") == PlannerDecision.KEYWORD_SEARCH.value
+    """Non-conversational short queries default to 'hybrid'."""
+    assert decide_strategy("AI") == PlannerDecision.HYBRID.value
+    assert decide_strategy("AI agents") == PlannerDecision.HYBRID.value
+    assert decide_strategy("Chrome Manifest V3") == PlannerDecision.HYBRID.value
 
 
 def test_planner_medium_query() -> None:
-    """Queries with 4 or 5 words should select 'hybrid'."""
+    """Medium queries select 'hybrid'."""
     assert decide_strategy("How do agents work") == PlannerDecision.HYBRID.value
     assert decide_strategy("How do AI agents work?") == PlannerDecision.HYBRID.value
     assert decide_strategy("Explain vector cosine similarity measures") == PlannerDecision.HYBRID.value
 
 
 def test_planner_long_query() -> None:
-    """Queries with > 5 words should select 'semantic_search'."""
+    """Non-conversational long queries default to 'hybrid'."""
     assert (
         decide_strategy("How exactly do modern artificial intelligence agents operate?")
-        == PlannerDecision.SEMANTIC_SEARCH.value
+        == PlannerDecision.HYBRID.value
     )
     assert (
         decide_strategy("Can AI agents plan choose tools and execute reasoning steps?")
-        == PlannerDecision.SEMANTIC_SEARCH.value
+        == PlannerDecision.HYBRID.value
     )
 
 
@@ -507,11 +507,11 @@ def test_fallback_behavior_triggered() -> None:
     unrelated_query = "What is the capital of Iceland and what is the current weather there?"
     res = run_agent(unrelated_query)
 
-    assert res["planner_decision"] == "semantic_search"
+    assert res["planner_decision"] == "hybrid"
     assert res["used_fallback_tool"] is True
     assert res["best_match"]["source"] == "pinecone"
     assert res["best_match"]["text"] == "Pinecone fallback: no strong match found locally."
-    assert res["best_match"]["score"] == 0.50
+    assert res["best_match"]["score"] == 0.0
 
     # closest_local_match must be preserved in trace
     closest = res["trace"]["closest_local_match"]
@@ -584,16 +584,21 @@ def test_fallback_score_0_1429_activates_fallback(monkeypatch: pytest.MonkeyPatc
     }
     monkeypatch.setattr(
         "app.agents.orchestrator.semantic_search",
-        lambda query, dataset=None: [mock_unrelated],
+        lambda query, dataset=None, **kwargs: [mock_unrelated],
+    )
+    monkeypatch.setattr(
+        "app.agents.orchestrator.bm25_search",
+        lambda query, dataset=None, **kwargs: [],
     )
 
     query = "What is the capital of Iceland and what is the current weather there?"
     res = run_agent(query)
 
-    assert res["planner_decision"] == "semantic_search"
+    assert res["planner_decision"] == "hybrid"
     assert res["used_fallback_tool"] is True
     assert res["best_match"]["source"] == "pinecone"
     assert res["best_match"]["text"] == "Pinecone fallback: no strong match found locally."
+    assert res["best_match"]["score"] == 0.0
 
     # Closest local candidate preserved
     closest = res["trace"]["closest_local_match"]
@@ -625,11 +630,11 @@ def test_api_health_check(client: TestClient) -> None:
 
 
 def test_api_run_agent_short_query(client: TestClient) -> None:
-    """POST /api/agent/run should handle short queries with keyword retrieval."""
+    """POST /api/agent/run should handle short queries with default hybrid retrieval."""
     response = client.post("/api/agent/run", json={"query": "AI agents"})
     assert response.status_code == 200
     data = response.json()
-    assert data["planner_decision"] == "keyword_search"
+    assert data["planner_decision"] == "hybrid"
     assert "best_match" in data
     assert "score" in data["best_match"]
     assert "trace" in data
@@ -648,12 +653,12 @@ def test_api_run_agent_medium_query(client: TestClient) -> None:
 
 
 def test_api_run_agent_long_query(client: TestClient) -> None:
-    """POST /api/agent/run should handle long queries with semantic retrieval."""
+    """POST /api/agent/run should handle long queries with default hybrid retrieval."""
     query = "AI agents can plan choose tools and execute reasoning steps in a system"
     response = client.post("/api/agent/run", json={"query": query})
     assert response.status_code == 200
     data = response.json()
-    assert data["planner_decision"] == "semantic_search"
+    assert data["planner_decision"] == "hybrid"
     assert data["used_fallback_tool"] is False
     assert data["best_match"]["source"] == "local"
 
@@ -1204,13 +1209,13 @@ def test_planner_routes_section_terms_to_hybrid() -> None:
     assert decide_strategy("What certifications do I hold currently?") == PlannerDecision.HYBRID.value
     assert decide_strategy("What achievements or awards did I earn?") == PlannerDecision.HYBRID.value
 
-    # General queries without section terms should follow default length rules
+    # Non-conversational queries default to hybrid
     assert (
         decide_strategy("How exactly do modern artificial intelligence agents operate?")
-        == PlannerDecision.SEMANTIC_SEARCH.value
+        == PlannerDecision.HYBRID.value
     )
-    assert decide_strategy("AI agents") == PlannerDecision.KEYWORD_SEARCH.value
-    assert decide_strategy("projects") == PlannerDecision.KEYWORD_SEARCH.value
+    assert decide_strategy("AI agents") == PlannerDecision.HYBRID.value
+    assert decide_strategy("projects") == PlannerDecision.HYBRID.value
 
 
 def test_reindex_existing_document_without_duplicates(temp_vector_store: ChromaVectorStore) -> None:

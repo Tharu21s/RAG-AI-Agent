@@ -300,23 +300,22 @@ def test_end_to_end_source_score_types_across_strategies() -> None:
         assert src["normalized_score"] is not None
         assert 0.0 <= src["normalized_score"] <= 1.0
 
-    # Semantic-only
+    # Queries default to hybrid retrieval
     res_sem = run_agent("Explain consensus algorithms in distributed systems.")
-    assert res_sem["planner_decision"] == "semantic_search"
+    assert res_sem["planner_decision"] == "hybrid"
     assert len(res_sem["sources"]) >= 1
     for src in res_sem["sources"]:
-        assert src["score_type"] == "semantic"
+        assert src["score_type"] == "rrf"
         assert src["normalized_score"] is not None
         assert 0.0 <= src["normalized_score"] <= 1.0
 
-    # Keyword-only
     res_kw = run_agent("AI agents")
-    assert res_kw["planner_decision"] == "keyword_search"
+    assert res_kw["planner_decision"] == "hybrid"
     assert len(res_kw["sources"]) >= 1
     for src in res_kw["sources"]:
-        assert src["score_type"] == "keyword"
-        assert src["normalized_score"] is None
-        assert src["score"] >= 1.0
+        assert src["score_type"] == "rrf"
+        assert src["normalized_score"] is not None
+        assert 0.0 <= src["normalized_score"] <= 1.0
 
 
 def test_api_response_serialization_with_source_score_metadata(client: TestClient) -> None:
